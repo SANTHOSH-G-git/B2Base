@@ -27,6 +27,7 @@ import {
   IconUser,
   IconUsers,
 } from './icons';
+import { amountInWords } from './money';
 
 async function api(path: string, method = 'GET', data?: object | FormData) {
   const form = data instanceof FormData;
@@ -456,8 +457,27 @@ export default function App() {
                 }}
               />
               <div className="login-hint">
-                Demo accounts: <code>super@demo.in</code>, <code>admin1-3@demo.in</code>,{' '}
-                <code>buyer1-3@demo.in</code> (password from <code>SEED_PASSWORD</code> in <code>.env</code>).
+                Try a demo account (password is <code>SEED_PASSWORD</code> from <code>.env</code>):
+                <div className="demo-picks">
+                  {[
+                    ['Super Admin', 'super@demo.in'],
+                    ['Distributor', 'admin1@demo.in'],
+                    ['Buyer', 'buyer1@demo.in'],
+                  ].map(([label, email]) => (
+                    <button
+                      key={email}
+                      type="button"
+                      className="cat-chip"
+                      onClick={() => {
+                        const field = document.querySelector<HTMLInputElement>('.login-card input[name=email]');
+                        if (field) field.value = email;
+                        document.querySelector<HTMLInputElement>('.login-card input[name=password]')?.focus();
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -483,7 +503,9 @@ export default function App() {
   const cartHasShortage =
     view === 'Cart' &&
     Array.isArray(d) &&
-    d.some((i: any) => Number(i.quantity) > Number(i.product.stock) - Number(i.product.reserved));
+    d.some(
+      (i: any) => !i.product.active || Number(i.quantity) > Number(i.product.stock) - Number(i.product.reserved),
+    );
 
   const navItems: { key: string; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: 'Dashboard', label: 'Home', icon: <IconHome size={19} /> },
@@ -526,6 +548,7 @@ export default function App() {
                     <div>
                       <b>{x.name}</b>
                       <small>{x.email ?? (x.active ? 'Active tenant' : 'Suspended tenant')}</small>
+                      {path === 'buyers' && x.gstin && <small>GSTIN: {x.gstin}</small>}
                     </div>
                   </div>
                 </td>
@@ -620,10 +643,11 @@ export default function App() {
                   className="buyer-add-row"
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    const fd = new FormData(e.currentTarget);
+                    const form = e.currentTarget;
+                    const fd = new FormData(form);
                     const qty = Number(fd.get('quantity'));
                     if (await run('cart', 'POST', { productId: p.id, quantity: qty }, `Added ${p.name} to cart`)) {
-                      e.currentTarget.reset();
+                      form.reset();
                     }
                   }}
                 >
@@ -668,6 +692,7 @@ export default function App() {
                         f('name', 'Name', 'text', p.name),
                         f('description', 'Description', 'text', p.description ?? '', true, 'Short product details'),
                         { name: 'categoryId', label: 'Category', options: catOptions, value: p.categoryId ?? '' },
+                        f('hsn', 'HSN code', 'text', p.hsn ?? '', true, '4, 6 or 8 digits'),
                         f('price', 'Price (₹)', 'number', p.price),
                         f('taxRate', 'GST %', 'number', p.taxRate),
                         f('lowStockAt', 'Low stock alert at', 'number', p.lowStockAt),
@@ -1393,6 +1418,7 @@ export default function App() {
                       f('name', 'Product name', 'text', '', false, 'e.g. Energy drink case'),
                       f('sku', 'SKU', 'text', '', false, 'e.g. ED-500'),
                       f('description', 'Description (optional)', 'text', '', true, 'Short product details'),
+                      f('hsn', 'HSN code (optional)', 'text', '', true, 'e.g. 2202'),
                       f('price', 'Unit price (₹)', 'number', '', false, '500'),
                       f('taxRate', 'GST %', 'number', 18),
                       f('stock', 'Opening stock', 'number', 0),
@@ -1455,15 +1481,17 @@ export default function App() {
                   <tbody>
                     {d.map((i: any) => {
                       const avail = Number(i.product.stock) - Number(i.product.reserved);
-                      const short = Number(i.quantity) > avail;
+                      const hidden = !i.product.active;
+                      const short = hidden || Number(i.quantity) > avail;
                       const line = Number(i.quantity) * Number(i.product.price);
                       return (
                         <tr key={i.productId}>
                           <td>
                             <b>{i.product.name}</b>
                             <small style={{ display: 'block', color: short ? 'var(--red-700)' : 'var(--muted)' }}>
-                              GST {Number(i.product.taxRate)}% · {avail} available
-                              {short ? ' (reduce quantity)' : ''}
+                              {hidden
+                                ? 'No longer available. Remove this item.'
+                                : `GST ${Number(i.product.taxRate)}% · ${avail} available${short ? ' (reduce quantity)' : ''}`}
                             </small>
                           </td>
                           <td className="num-col">{inr(i.product.price)}</td>
@@ -1518,7 +1546,7 @@ export default function App() {
                 </div>
                 {cartHasShortage && (
                   <p className="form-status err" style={{ marginTop: 10 }}>
-                    One or more items exceed available stock. Adjust quantities before placing your order.
+                    Some items are unavailable or exceed stock. Fix them before placing your order.
                   </p>
                 )}
                 <button
@@ -1566,26 +1594,29 @@ export default function App() {
               <div className="invoice-parties">
                 <div className="invoice-box">
                   <small>Supplied by</small>
-                  <b>{invoice.invoice.sellerName ?? invoice.distributor.name}</b>
-                  {(invoice.invoice.sellerAddress ?? invoice.distributor.address) && (
-                    <div>{invoice.invoice.sellerAddress ?? invoice.distributor.address}</div>
-                  )}
-                  {(invoice.invoice.sellerGstin ?? invoice.distributor.gstin) && (
-                    <div>GSTIN: {invoice.invoice.sellerGstin ?? invoice.distributor.gstin}</div>
-                  )}
+                  <b>{invoice.invoice.sellerName}</b>
+                  {invoice.invoice.sellerAddress && <div>{invoice.invoice.sellerAddress}</div>}
+                  {invoice.invoice.sellerGstin && <div>GSTIN: {invoice.invoice.sellerGstin}</div>}
                 </div>
                 <div className="invoice-box">
                   <small>Billed to</small>
-                  <b>{invoice.invoice.buyerName ?? invoice.buyer.name}</b>
-                  <div>{invoice.invoice.buyerEmail ?? invoice.buyer.email}</div>
+                  <b>{invoice.invoice.buyerName}</b>
+                  {invoice.invoice.buyerAddress && <div>{invoice.invoice.buyerAddress}</div>}
+                  <div>{invoice.invoice.buyerGstin ? `GSTIN: ${invoice.invoice.buyerGstin}` : 'Unregistered buyer'}</div>
+                  <div>{invoice.invoice.buyerEmail}</div>
                 </div>
               </div>
+
+              <p className="section-sub">
+                {invoice.invoice.interState ? 'Inter-state supply (IGST)' : 'Intra-state supply (CGST + SGST)'}
+              </p>
 
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
                       <th>Item</th>
+                      <th>HSN</th>
                       <th className="num-col">Qty</th>
                       <th className="num-col">Rate</th>
                       <th className="num-col">Taxable</th>
@@ -1602,6 +1633,7 @@ export default function App() {
                           <td>
                             <b>{i.name}</b>
                           </td>
+                          <td>{i.hsn ?? '-'}</td>
                           <td className="num-col">{i.quantity}</td>
                           <td className="num-col">{inr(i.unitPrice)}</td>
                           <td className="num-col">{inr(line / 100)}</td>
@@ -1623,15 +1655,27 @@ export default function App() {
                   <span>Subtotal</span>
                   <span>{inr(invoice.subtotal)}</span>
                 </div>
-                <div className="summary-row">
-                  <span>Total GST</span>
-                  <span>{inr(invoice.tax)}</span>
-                </div>
+                {(invoice.invoice.interState
+                  ? [['IGST', Math.round(Number(invoice.tax) * 100)]]
+                  : [
+                      ['CGST', Math.floor(Math.round(Number(invoice.tax) * 100) / 2)],
+                      ['SGST', Math.ceil(Math.round(Number(invoice.tax) * 100) / 2)],
+                    ]
+                ).map(([label, paise]) => (
+                  <div className="summary-row" key={label}>
+                    <span>{label}</span>
+                    <span>{inr(Number(paise) / 100)}</span>
+                  </div>
+                ))}
                 <div className="summary-total">
                   <span>Grand Total</span>
                   <span>{inr(invoice.total)}</span>
                 </div>
               </div>
+
+              <p className="section-sub">
+                <b>Amount in words:</b> {amountInWords(Number(invoice.total))}
+              </p>
 
               <div className="row no-print" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn ghost" onClick={() => setInvoice(null)}>
@@ -1775,6 +1819,8 @@ export default function App() {
                   f('name', 'Business or person name', 'text', '', false, 'e.g. Kiran Traders'),
                   f('email', 'Email address', 'email', '', false, 'buyer@example.com'),
                   f('password', 'Temporary password', 'password', '', false, 'Min 8 characters'),
+                  f('gstin', 'GSTIN (optional)', 'text', '', true, 'e.g. 29AAGFK2231M1Z6'),
+                  f('address', 'Billing address (optional)', 'text', '', true, 'City, State, PIN'),
                 ]}
               />
             </section>
@@ -1879,6 +1925,12 @@ export default function App() {
                   }}
                   fields={[
                     f('name', 'Your display name', 'text', me.name),
+                    ...(buyer
+                      ? [
+                          f('gstin', 'GSTIN (printed on new invoices)', 'text', me.gstin ?? '', true, '15 characters'),
+                          f('address', 'Billing address', 'text', me.address ?? '', true, 'City, State, PIN'),
+                        ]
+                      : []),
                     f('password', 'Current password (only to change password)', 'password', '', true),
                     f('newPassword', 'New password (optional, min 8 chars)', 'password', '', true),
                   ]}

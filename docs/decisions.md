@@ -22,7 +22,7 @@ Documenting the major design choices, alternatives considered, and trade-offs.
 
 ### ADR-04: Per-Tenant Sequential Order & Invoice Numbers + Immutable Snapshots
 - **Context:** A global `autoincrement()` leaks order volume across competing distributors. Reading live distributor GSTIN/address onto invoices mutates historical records whenever a business updates its profile.
-- **Decision:** Maintain `Distributor.orderSeq` incremented atomically per checkout, enforce `UNIQUE (distributorId, number)` on both `Order` and `Invoice`, and snapshot `sellerName`, `sellerGstin`, `sellerAddress`, `buyerName`, and `buyerEmail` directly on `Invoice`.
+- **Decision:** Maintain `Distributor.orderSeq` (incremented at checkout) and `Distributor.invoiceSeq` (incremented at approval, so cancellations leave no invoice gaps), enforce `UNIQUE (distributorId, number)` on both `Order` and `Invoice`, and snapshot `sellerName`, `sellerGstin`, `sellerAddress`, `buyerName`, and `buyerEmail` directly on `Invoice`.
 - **Why:** Preserves business confidentiality across tenants and keeps issued tax invoices historically immutable.
 
 ### ADR-05: Session-Scoped JWT in `HttpOnly; SameSite=Strict` Cookies + Same-Origin Proxy

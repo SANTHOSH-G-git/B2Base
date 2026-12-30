@@ -1736,6 +1736,13 @@ tbody tr:hover td {
   color: var(--muted);
 }
 
+.demo-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .login-hint code {
   background: var(--surface-soft);
   border: 1px solid var(--border);

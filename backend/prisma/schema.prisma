@@ -25,6 +25,7 @@ model Distributor {
   gstin      String?
   address    String?
   orderSeq   Int        @default(0)
+  invoiceSeq Int        @default(0)
   active     Boolean    @default(true)
   createdAt  DateTime   @default(now())
   users      User[]
@@ -39,6 +40,8 @@ model User {
   passwordHash  String
   name          String
   role          Role
+  gstin         String?
+  address       String?
   active        Boolean      @default(true)
   distributorId String?
   distributor   Distributor? @relation(fields: [distributorId], references: [id])
@@ -59,6 +62,7 @@ model Product {
   sku           String
   name          String
   description   String?
+  hsn           String?
   price         Decimal         @db.Decimal(12, 2)
   taxRate       Decimal         @db.Decimal(5, 2)
   stock         Int             @default(0)
@@ -119,6 +123,7 @@ model Order {
 model OrderItem {
   id        String  @id @default(uuid())
   name      String
+  hsn       String?
   unitPrice Decimal @db.Decimal(12, 2)
   taxRate   Decimal @db.Decimal(5, 2)
   quantity  Int
@@ -139,6 +144,9 @@ model Invoice {
   sellerAddress String?
   buyerName     String
   buyerEmail    String
+  buyerGstin    String?
+  buyerAddress  String?
+  interState    Boolean     @default(false)
   issuedAt      DateTime    @default(now())
   @@unique([distributorId, number])
 }

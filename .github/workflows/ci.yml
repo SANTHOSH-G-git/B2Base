@@ -38,3 +38,22 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  integration:
+    name: Integration, security & concurrency tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create throwaway secrets
+        run: |
+          {
+            echo "POSTGRES_USER=b2b"
+            echo "POSTGRES_DB=b2b"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "SEED_PASSWORD=$(openssl rand -hex 16)"
+          } > .env
+      - run: docker compose up -d --build --wait api
+      - run: docker compose exec -T api node --test dist/integration.test.js
+      - if: failure()
+        run: docker compose logs api

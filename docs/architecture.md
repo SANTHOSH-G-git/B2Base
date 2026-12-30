@@ -40,7 +40,7 @@ erDiagram
 
 ### Key Database Constraints (`0002_integrity`)
 - `Order`: `UNIQUE (distributorId, number)` — sequential per tenant via atomic `Distributor.orderSeq`
-- `Invoice`: `UNIQUE (distributorId, number)`, `UNIQUE (orderId)`, plus frozen `sellerName`, `sellerGstin`, `sellerAddress`, `buyerName`, `buyerEmail`
+- `Invoice`: numbered from `Distributor.invoiceSeq` inside the approval transaction; `UNIQUE (distributorId, number)`, `UNIQUE (orderId)`, `buyerGstin`, `buyerAddress`, `interState`, plus frozen `sellerName`, `sellerGstin`, `sellerAddress`, `buyerName`, `buyerEmail`
 - `Product`: `UNIQUE (distributorId, sku)`, `CHECK (price >= 0)`, `CHECK (taxRate BETWEEN 0 AND 100)`, `CHECK (stock >= 0)`, `CHECK (reserved >= 0)`, `CHECK (stock >= reserved)`, `CHECK (lowStockAt >= 0)`
 - `CartItem` / `OrderItem`: `CHECK (quantity > 0)`
 - `Order`: `CHECK (subtotal >= 0 AND tax >= 0 AND total >= 0)`
@@ -53,7 +53,7 @@ All private endpoints require a valid JWT cookie (`token`). Unauthorized request
 | Method & Path | Allowed Roles | Purpose |
 |---|---|---|
 | `GET /health` | Public | Liveness & PostgreSQL `SELECT 1` readiness check |
-| `POST /auth/login` | Public | Verify credentials, rate-limit `(ip, email)`, set `HttpOnly` JWT cookie |
+| `POST /auth/login` | Public | Verify credentials, rate-limit `(socket address, email)`, set `HttpOnly` JWT cookie |
 | `POST /auth/logout` | Public | Clear session cookie |
 | `GET /me`, `PATCH /me` | All signed-in | Read profile / update display name or password |
 | `GET /me/distributor`, `PATCH /me/distributor` | `DISTRIBUTOR_ADMIN` | View & update own distributor GSTIN and address |

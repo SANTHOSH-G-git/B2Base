@@ -52,5 +52,5 @@ Deliver a reliable, reproducible, multi-role B2B ordering web application backed
 | Concurrency-safe stock reservation | Atomic `UPDATE "Product" ... RETURNING` inside `$transaction` | Integration test #8 (12 vs 5 → 5/7) |
 | Frozen prices & invoice snapshots | `OrderItem` snapshot + `Invoice` seller/buyer snapshot + per-tenant `orderSeq` | Integration test #6 |
 | Audit-friendly activity & stock records | `AuditLog` (with distributor attribution) + `StockMovement` + UI history view | Integration test #6 + Activity/Stock history UI |
-| Deployment-ready configuration | Multi-stage-clean Dockerfiles, non-root `USER node`, healthchecks, security headers, CI workflow | `docker compose up -d --build` + [.github/workflows/ci.yml](../.github/workflows/ci.yml) |
+| Deployment-ready configuration | Dockerfiles, non-root `USER node`, healthchecks, security headers, CI workflow | `docker compose up -d --build` + [.github/workflows/ci.yml](../.github/workflows/ci.yml) |
 | Version control & traceable docs | Git repo on `main` with full `docs/` package | `git log` + [README.md](../README.md) |

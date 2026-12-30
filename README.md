@@ -10,7 +10,8 @@ Designed and built as **Project 1 (Foundation / Core Industry Task)** for the Ar
 - **Multi-role access & tenant isolation:** `SUPER_ADMIN`, `DISTRIBUTOR_ADMIN`, and `BUYER`, with every tenant query scoped strictly from the authenticated session.
 - **Catalogue & inventory:** Categories, search, SKU uniqueness per distributor, descriptions, JPG/PNG photo uploads with magic-byte verification, low-stock alerts, stock adjustments (guarded against dropping below reserved stock), and per-product `StockMovement` history.
 - **Cart & concurrency-safe ordering:** Transactional checkout locks product rows with `UPDATE ... RETURNING` so prices/tax are authoritative and stock is never oversold under concurrent orders.
-- **Order lifecycle & GST invoicing:** `PLACED → APPROVED → PACKED → SHIPPED → DELIVERED` (with role-based `CANCELLED`). Order numbers and invoice numbers are sequential **per distributor**. Invoices freeze seller GSTIN/address and buyer details as snapshots on approval and print cleanly to PDF.
+- **GST-style tax invoices:** HSN codes, buyer GSTIN and billing address, CGST/SGST or IGST chosen from the two state codes, and the amount in words.
+- **Order lifecycle & GST invoicing:** `PLACED → APPROVED → PACKED → SHIPPED → DELIVERED` (with role-based `CANCELLED`). Order and invoice numbers each have their own consecutive series **per distributor**. Invoices freeze seller GSTIN/address and buyer details as snapshots on approval and print cleanly to PDF.
 - **Auditability & insights:** `AuditLog` (with distributor attribution for Super Admin), dashboard KPIs, sales/purchase insights, order status filters, and CSV export with formula-injection escaping.
 - **Database integrity:** PostgreSQL `CHECK` constraints enforce non-negative prices/stock/reserved, `stock >= reserved`, tax rates in `[0, 100]`, and positive quantities.
 - **Automated testing & CI:** Unit tests, live integration/security/concurrency test suite, and GitHub Actions CI workflow.
@@ -32,9 +33,11 @@ docker compose up -d --build
 ```
 
 - **Web app:** http://localhost:3000
-- **API health:** http://localhost:4000/health
+- **API health:** http://localhost:4000/health (reachable from the host only)
 
-On startup, the API waits for PostgreSQL to become healthy, automatically runs `prisma migrate deploy`, seeds initial demo data once (**3 distributors, 7 accounts, 29 products with bundled offline photos** in `backend/seed-assets/`), and serves traffic. The web container waits until `/health` reports healthy.
+To put it on a server, follow [DEPLOY.md](DEPLOY.md).
+
+On startup, the API waits for PostgreSQL to become healthy, automatically runs `prisma migrate deploy`, seeds demo data once (3 distributors, 7 accounts, 29 products with photos from `backend/seed-assets/`, sample orders), and serves traffic. The web container waits until `/health` reports healthy.
 
 ---
 
@@ -52,6 +55,8 @@ All demo accounts share `SEED_PASSWORD` from your `.env` file.
 | Buyer 2 | `buyer2@demo.in` | Metro Wholesale catalogue & own orders |
 | Buyer 3 | `buyer3@demo.in` | Peak Peripherals catalogue & own orders |
 
+A fresh database is seeded with delivered, approved and pending sample orders. `buyer2` is out of state, so that invoice shows IGST. Existing data is not reseeded.
+
 ---
 
 ## Verification & Tests
@@ -66,7 +71,30 @@ Run live integration, RBAC, tenant isolation, DB constraint, and concurrency tes
 docker compose exec -T api node --test dist/integration.test.js
 ```
 
-Latest captured results: **3/3 unit tests** and **8/8 integration tests** passing, including **12 simultaneous buyers competing for 5 units → exactly 5 orders created, 7 rejected, 0 oversell**. See [docs/validation.md](docs/validation.md).
+Latest captured results: **4/4 unit tests** and **13/13 integration tests** passing, including **12 simultaneous buyers competing for 5 units → exactly 5 orders created, 7 rejected, 0 oversell**. See [docs/validation.md](docs/validation.md).
+
+---
+
+## Screenshots
+
+See [docs/screenshots/](docs/screenshots/README.md) for the suggested screenshot list. Once you drop PNGs into `docs/screenshots/`, uncomment the lines below so they render here on GitHub:
+
+<!--
+### Login & Dashboard
+![B2Base Login](docs/screenshots/01-login.png)
+![B2Base Dashboard](docs/screenshots/02-dashboard.png)
+
+### Product Catalogue & Orders
+![B2Base Products](docs/screenshots/03-products.png)
+![B2Base Orders](docs/screenshots/04-orders.png)
+
+### GST Tax Invoice & Super Admin
+![B2Base Tax Invoice](docs/screenshots/05-invoice.png)
+![B2Base Super Admin](docs/screenshots/06-super-admin.png)
+
+### Automated CI Verification
+![B2Base GitHub Actions CI](docs/screenshots/07-ci-green.png)
+-->
 
 ---
 
@@ -74,6 +102,7 @@ Latest captured results: **3/3 unit tests** and **8/8 integration tests** passin
 
 | Document | Purpose |
 |---|---|
+| [DEPLOY.md](DEPLOY.md) | Server setup, HTTPS, backups, updates and troubleshooting |
 | [docs/requirements.md](docs/requirements.md) | Stakeholders, business use case, scope, constraints, acceptance criteria mapped to evidence |
 | [docs/architecture.md](docs/architecture.md) | System diagram, Mermaid ER diagram, API reference, security & tenancy model |
 | [docs/decisions.md](docs/decisions.md) | Decision log (ADRs) explaining key engineering choices and trade-offs |
@@ -100,8 +129,8 @@ Latest captured results: **3/3 unit tests** and **8/8 integration tests** passin
 ├── backend/
 │   ├── prisma/
 │   │   ├── schema.prisma         # Relational schema (11 models, 2 enums)
-│   │   └── migrations/           # 0001_init, 0002_integrity (per-tenant seq + CHECKs)
-│   ├── seed-assets/              # 23 bundled product JPEGs (~1.3 MB) for offline first-boot seed
+│   │   └── migrations/           # 0001_init, 0002_integrity, 0003_gst_invoicing
+│   ├── seed-assets/              # 23 bundled product JPEGs for offline first-boot seed
 │   └── src/
 │       ├── main.ts               # NestJS controllers, auth, guards, security headers
 │       ├── rules.ts              # Pure business rules (transitions, cancel, paise GST)
@@ -114,7 +143,8 @@ Latest captured results: **3/3 unit tests** and **8/8 integration tests** passin
 │       ├── icons.tsx              # Lightweight SVG icon set & BrandMark
 │       ├── layout.tsx             # Root HTML & Inter font loading
 │       ├── globals.css            # Marketplace design system & print invoice styles
+│       ├── money.ts               # Indian-grouping rupee amount-in-words helper
 │       └── page.tsx               # Multi-role B2B web workspace
-├── docs/                          # Internship documentation & evidence package
+├── docs/                          # Internship documentation, evidence & screenshots/
 └── docker-compose.yml             # db + api + web with healthchecks & named volumes
 ```

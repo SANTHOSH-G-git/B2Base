@@ -1,3 +1,4 @@
+name: b2base
 services:
   db:
     image: postgres:16-alpine
@@ -19,7 +20,7 @@ services:
       SEED_PASSWORD: ${SEED_PASSWORD}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     volumes: [uploads:/app/uploads]
-    ports: ["4000:4000"]
+    ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
@@ -33,7 +34,7 @@ services:
     build: ./frontend
     environment:
       API_URL: http://api:4000
-    ports: ["3000:3000"]
+    ports: ["${WEB_BIND:-0.0.0.0}:${WEB_PORT:-3000}:3000"]
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped

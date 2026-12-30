@@ -15,3 +15,10 @@ export function totals(lines: { price: number; taxRate: number; quantity: number
   }
   return { subtotal: sub / 100, tax: tax / 100, total: (sub + tax) / 100 };
 }
+
+export const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
+
+/** The first two GSTIN digits are the state code. An unregistered buyer is treated as local. */
+export function isInterState(sellerGstin?: string | null, buyerGstin?: string | null) {
+  return Boolean(sellerGstin && buyerGstin && sellerGstin.slice(0, 2) !== buyerGstin.slice(0, 2));
+}

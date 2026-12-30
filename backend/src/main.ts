@@ -35,7 +35,7 @@ import { randomUUID } from 'crypto';
 import { mkdirSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
 
-import { NEXT, canCancel, totals } from './rules';
+import { GSTIN, NEXT, canCancel, isInterState, totals } from './rules';
 
 const db = new PrismaClient();
 const SECRET = process.env.JWT_SECRET ?? '';
@@ -52,6 +52,18 @@ function optText(v: unknown, label: string, max = 300): string | null {
   if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) return null;
   if (typeof v !== 'string' || v.length > max) throw new Bad(`${label}: enter up to ${max} characters`);
   return v.trim();
+}
+
+function optGstin(v: unknown): string | null {
+  const g = optText(v, 'GSTIN', 15)?.toUpperCase() ?? null;
+  if (g && !GSTIN.test(g)) throw new Bad('GSTIN: enter a valid 15-character GSTIN, such as 29AABCS1429B1ZB');
+  return g;
+}
+
+function optHsn(v: unknown): string | null {
+  const h = optText(v, 'HSN code', 8);
+  if (h && !/^(\d{4}|\d{6}|\d{8})$/.test(h)) throw new Bad('HSN code must be 4, 6 or 8 digits');
+  return h;
 }
 
 function num(v: unknown, label: string, max = 1e9) {
@@ -154,21 +166,23 @@ class Public {
   @Post('auth/login')
   async login(@Body() b: any, @Req() req: any, @Res({ passthrough: true }) res: any) {
     const email = text(b?.email, 'Email').toLowerCase();
-    const ip = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'local')
-      .split(',')[0]
-      .trim();
+    // X-Forwarded-For is client-controlled, so only the socket address is trusted.
+    const ip = req.socket?.remoteAddress ?? 'local';
     const key = `${ip}|${email}`;
     const now = Date.now();
     pruneTries(now);
     const t = tries.get(key);
     const recent = t && t.until > now ? t.n : 0;
     if (recent >= 5) throw new HttpException('Too many attempts. Try again in 15 minutes.', 429);
-    const user = await db.user.findUnique({ where: { email } });
+    const user = await db.user.findUnique({ where: { email }, include: { distributor: true } });
     if (!user?.active || !(await bcrypt.compare(String(b?.password ?? ''), user.passwordHash))) {
       tries.set(key, { n: recent + 1, until: now + 9e5 });
       throw new UnauthorizedException('Email or password is incorrect');
     }
     tries.delete(key);
+    if (user.distributor?.active === false) {
+      throw new UnauthorizedException('This distributor account is suspended. Contact the platform administrator.');
+    }
     res.cookie('token', jwt.sign({ sub: user.id }, SECRET, { expiresIn: '8h' }), {
       httpOnly: true,
       sameSite: 'strict',
@@ -197,12 +211,18 @@ class Private {
       distributor: user.distributor?.name ?? null,
       distributorGstin: user.distributor?.gstin ?? null,
       distributorAddress: user.distributor?.address ?? null,
+      gstin: user.gstin,
+      address: user.address,
     };
   }
 
   @Patch('me')
   async settings(@Req() { user }: any, @Body() b: any) {
     const data: any = { name: text(b?.name, 'Name') };
+    if (user.role === 'BUYER') {
+      if (b?.gstin !== undefined) data.gstin = optGstin(b.gstin);
+      if (b?.address !== undefined) data.address = optText(b.address, 'Address', 300);
+    }
     if (b?.newPassword) {
       if (!(await bcrypt.compare(String(b?.password ?? ''), user.passwordHash))) {
         throw new Bad('Current password is incorrect');
@@ -225,7 +245,7 @@ class Private {
     const d = await db.distributor.update({
       where: { id: user.distributorId },
       data: {
-        gstin: optText(b?.gstin, 'GSTIN', 20),
+        gstin: optGstin(b?.gstin),
         address: optText(b?.address, 'Address', 300),
       },
     });
@@ -237,9 +257,9 @@ class Private {
   async dashboard(@Req() { user }: any) {
     const where = scope(user);
     const [products, orders, list, distributors] = await Promise.all([
-      db.product.count({ where }),
+      db.product.count({ where: { ...where, active: true } }),
       db.order.count({ where: user.role === 'BUYER' ? { buyerId: user.id } : where }),
-      db.product.findMany({ where, select: { name: true, stock: true, reserved: true, lowStockAt: true } }),
+      db.product.findMany({ where: { ...where, active: true }, select: { name: true, stock: true, reserved: true, lowStockAt: true } }),
       user.role === 'SUPER_ADMIN' ? db.distributor.count() : null,
     ]);
     const low = list.filter((p) => p.stock - p.reserved <= p.lowStockAt);
@@ -261,7 +281,7 @@ class Private {
     const d = await db.distributor.create({
       data: {
         name: text(b?.name, 'Name'),
-        gstin: optText(b?.gstin, 'GSTIN', 20),
+        gstin: optGstin(b?.gstin),
         address: optText(b?.address, 'Address', 300),
         users: {
           create: {
@@ -285,7 +305,7 @@ class Private {
     const data: Prisma.DistributorUpdateInput = {};
     if (b?.active !== undefined) data.active = b.active === true || b.active === 'true';
     if (b?.name !== undefined) data.name = text(b.name, 'Name');
-    if (b?.gstin !== undefined) data.gstin = optText(b.gstin, 'GSTIN', 20);
+    if (b?.gstin !== undefined) data.gstin = optGstin(b.gstin);
     if (b?.address !== undefined) data.address = optText(b.address, 'Address', 300);
     const d = await db.distributor.update({ where: { id }, data });
     const action =
@@ -338,6 +358,7 @@ class Private {
         distributorId,
         stock,
         description,
+        hsn: optHsn(b?.hsn),
         name: text(b?.name, 'Name'),
         price: num(b?.price, 'Price'),
         taxRate: num(b?.taxRate, 'Tax rate', 100),
@@ -419,7 +440,7 @@ class Shop {
     need(user, 'DISTRIBUTOR_ADMIN');
     return db.user.findMany({
       where: { ...scope(user), role: 'BUYER' },
-      select: { id: true, name: true, email: true, active: true },
+      select: { id: true, name: true, email: true, active: true, gstin: true },
       orderBy: { name: 'asc' },
     });
   }
@@ -435,6 +456,8 @@ class Shop {
         name: text(b?.name, 'Name'),
         role: 'BUYER',
         distributorId: user.distributorId,
+        gstin: optGstin(b?.gstin),
+        address: optText(b?.address, 'Address', 300),
         passwordHash: await bcrypt.hash(text(b?.password, 'Password', 8), 12),
       },
     });
@@ -467,6 +490,7 @@ class Shop {
       lowStockAt: whole(b?.lowStockAt, 'Low stock level'),
       active: b?.active === true || b?.active === 'true',
     };
+    if (b?.hsn !== undefined) data.hsn = optHsn(b.hsn);
     if (b?.description !== undefined) data.description = optText(b.description, 'Description', 400);
     const r = await db.product.updateMany({ where: { id, ...scope(user) }, data });
     if (!r.count) throw new NotFoundException();
@@ -558,14 +582,21 @@ class Shop {
       }
 
       // Lock & reserve each product atomically, returning its authoritative price/taxRate.
-      const lockedLines: { id: string; name: string; price: Prisma.Decimal; taxRate: Prisma.Decimal; quantity: number }[] = [];
+      const lockedLines: { id: string; name: string; hsn: string | null; price: Prisma.Decimal; taxRate: Prisma.Decimal; quantity: number }[] = [];
       for (const { product: p, quantity } of cart) {
-        const rows = await tx.$queryRaw<{ id: string; name: string; price: Prisma.Decimal; taxRate: Prisma.Decimal }[]>`
+        const rows = await tx.$queryRaw<{ id: string; name: string; hsn: string | null; price: Prisma.Decimal; taxRate: Prisma.Decimal }[]>`
           UPDATE "Product"
           SET reserved = reserved + ${quantity}
           WHERE id = ${p.id} AND "distributorId" = ${user.distributorId} AND active = true AND stock - reserved >= ${quantity}
-          RETURNING id, name, price, "taxRate"`;
-        if (!rows.length) throw new Bad(`Not enough stock for ${p.name}`);
+          RETURNING id, name, hsn, price, "taxRate"`;
+        if (!rows.length) {
+          const now = await tx.product.findUnique({ where: { id: p.id }, select: { active: true } });
+          throw new Bad(
+            now?.active
+              ? `Not enough stock for ${p.name}`
+              : `${p.name} is no longer available. Remove it from your cart.`,
+          );
+        }
         lockedLines.push({ ...rows[0], quantity });
       }
 
@@ -579,6 +610,7 @@ class Shop {
       const sum = totals(
         lockedLines.map((l) => ({ price: Number(l.price), taxRate: Number(l.taxRate), quantity: l.quantity })),
       );
+      if (sum.total > 9999999999.99) throw new Bad('Order value is too large. Reduce the quantities.');
       return tx.order.create({
         data: {
           number: orderSeq,
@@ -589,6 +621,7 @@ class Shop {
             create: lockedLines.map((l) => ({
               productId: l.id,
               name: l.name,
+              hsn: l.hsn,
               unitPrice: l.price,
               taxRate: l.taxRate,
               quantity: l.quantity,
@@ -631,16 +664,24 @@ class Shop {
       const r = await tx.order.updateMany({ where: { id, status: order.status }, data: { status: to as any } });
       if (!r.count) throw new Bad('Order already changed. Refresh and try again.');
       if (to === 'APPROVED') {
+        // Its own counter, bumped in this transaction: a consecutive series with no gaps.
+        const { invoiceSeq } = await tx.distributor.update({
+          where: { id: order.distributorId },
+          data: { invoiceSeq: { increment: 1 } },
+        });
         await tx.invoice.create({
           data: {
             orderId: id,
             distributorId: order.distributorId,
-            number: `INV-${String(order.number).padStart(6, '0')}`,
+            number: `INV-${String(invoiceSeq).padStart(6, '0')}`,
             sellerName: order.distributor.name,
             sellerGstin: order.distributor.gstin,
             sellerAddress: order.distributor.address,
             buyerName: order.buyer.name,
             buyerEmail: order.buyer.email,
+            buyerGstin: order.buyer.gstin,
+            buyerAddress: order.buyer.address,
+            interState: isInterState(order.distributor.gstin, order.buyer.gstin),
           },
         });
       }

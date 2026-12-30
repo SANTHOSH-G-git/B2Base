@@ -323,7 +323,7 @@ test('order lifecycle freezes prices & invoice snapshot, updates stock atomicall
   await req('/me/distributor', {
     method: 'PATCH',
     cookie: admin1Cookie,
-    body: { gstin: '29CHANGED9999Z9', address: 'New Address, Mysuru' },
+    body: { gstin: '29CHNGD9999A1Z9', address: 'New Address, Mysuru' },
   });
 
   // Pack -> Ship -> Deliver
@@ -422,4 +422,94 @@ test('concurrency: 12 simultaneous buyers racing for 5 units result in exactly 5
   );
   assert.equal(approvals.filter((r) => r.status === 200).length, 1, 'Exactly 1 concurrent approval may win');
   assert.equal(await db.invoice.count({ where: { orderId: targetOrderId } }), 1, 'Exactly 1 invoice must exist');
+});
+
+async function order(productId: string, buyer = buyer1Cookie) {
+  await req('/cart', { method: 'POST', cookie: buyer, body: { productId, quantity: 1 } });
+  const res = await req('/orders', { method: 'POST', cookie: buyer });
+  assert.equal(res.status, 201, JSON.stringify(res.json));
+  return res.json;
+}
+
+async function product(extra: object = {}) {
+  const res = await req('/products', {
+    method: 'POST',
+    cookie: admin1Cookie,
+    body: { name: 'Regression item', sku: `REG-${Math.random()}`, price: 100, taxRate: 18, stock: 20, ...extra },
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.json));
+  return res.json;
+}
+
+const approve = (id: string) =>
+  req(`/orders/${id}`, { method: 'PATCH', cookie: admin1Cookie, body: { status: 'APPROVED' } });
+const invoiceOf = (orderId: string) => db.invoice.findUniqueOrThrow({ where: { orderId } });
+const seq = (n: string) => Number(n.replace('INV-', ''));
+
+test('invoice numbers stay consecutive despite cancellations and out-of-order approval', async () => {
+  const p = await product();
+  const first = await order(p.id);
+  const cancelled = await order(p.id);
+  const last = await order(p.id);
+  await req(`/orders/${cancelled.id}`, { method: 'PATCH', cookie: buyer1Cookie, body: { status: 'CANCELLED' } });
+  assert.equal((await approve(last.id)).status, 200);
+  assert.equal((await approve(first.id)).status, 200);
+  assert.equal(seq((await invoiceOf(first.id)).number), seq((await invoiceOf(last.id)).number) + 1);
+});
+
+test('invoice snapshots HSN, buyer GSTIN and inter-state supply', async () => {
+  const p = await product({ hsn: '8471' });
+  const saved = await req('/me', {
+    method: 'PATCH',
+    cookie: buyer1Cookie,
+    body: { name: 'Buyer A1', gstin: '27AAGFK2231M1Z6', address: 'Pune' },
+  });
+  assert.equal(saved.status, 200);
+  const o = await order(p.id);
+  assert.equal(o.items[0].hsn, '8471');
+  await approve(o.id);
+  const invoice = await invoiceOf(o.id);
+  assert.equal(invoice.buyerGstin, '27AAGFK2231M1Z6');
+  assert.equal(invoice.interState, true);
+
+  const bad = await req('/me', { method: 'PATCH', cookie: buyer1Cookie, body: { name: 'Buyer A1', gstin: 'nope' } });
+  assert.equal(bad.status, 400);
+});
+
+test('hidden products are excluded from the count and explained at checkout', async () => {
+  const count = async () => (await req('/dashboard', { cookie: admin1Cookie })).json.products;
+  const p = await product();
+  await req('/cart', { method: 'POST', cookie: buyer1Cookie, body: { productId: p.id, quantity: 1 } });
+  const before = await count();
+  await req(`/products/${p.id}`, {
+    method: 'PATCH',
+    cookie: admin1Cookie,
+    body: { name: p.name, price: 100, taxRate: 18, lowStockAt: 1, active: false },
+  });
+  assert.equal(await count(), before - 1);
+  const res = await req('/orders', { method: 'POST', cookie: buyer1Cookie });
+  assert.equal(res.status, 400);
+  assert.match(res.json.message, /no longer available/);
+  await req('/cart', { method: 'POST', cookie: buyer1Cookie, body: { productId: p.id, quantity: 0 } });
+});
+
+test('login limit cannot be bypassed by spoofing X-Forwarded-For', async () => {
+  const statuses: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const res = await fetch(`${BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.0.0.${i}` },
+      body: JSON.stringify({ email: `spoof-${runId}@test.in`, password: 'wrongpassword' }),
+    });
+    statuses.push(res.status);
+  }
+  assert.deepEqual(statuses, [401, 401, 401, 401, 401, 429]);
+});
+
+test('a suspended distributor is refused at login', async () => {
+  await req(`/distributors/${distBId}`, { method: 'PATCH', cookie: superCookie, body: { active: false } });
+  const res = await req('/auth/login', { method: 'POST', body: { email: `adminB-${runId}@test.in`, password: SEED_PASSWORD } });
+  assert.equal(res.status, 401);
+  assert.match(res.json.message, /suspended/);
+  assert.equal(res.headers.get('set-cookie'), null);
 });
