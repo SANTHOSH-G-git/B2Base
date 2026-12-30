@@ -196,8 +196,18 @@ export default function App() {
   const [cartCount, setCartCount] = useState(0);
   const [accountOpen, setAccountOpen] = useState(false);
   const [showTop, setShowTop] = useState(false);
+  const [movements, setMovements] = useState<Record<string, any[]>>({});
   const accountRef = useRef<HTMLDivElement>(null);
   const addSectionRef = useRef<HTMLElement>(null);
+
+  const loadMovements = async (productId: string) => {
+    try {
+      const rows = await api(`products/${productId}/movements`);
+      setMovements((prev) => ({ ...prev, [productId]: rows }));
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   const loadMe = useCallback(() => api('me').then(setMe).catch(() => setMe(null)), []);
 
@@ -502,6 +512,7 @@ export default function App() {
           <thead>
             <tr>
               <th>{entityName}</th>
+              {path === 'distributors' && <th>GSTIN / Address</th>}
               <th>Status</th>
               <th className="num-col">Action</th>
             </tr>
@@ -518,6 +529,25 @@ export default function App() {
                     </div>
                   </div>
                 </td>
+                {path === 'distributors' && (
+                  <td>
+                    <small style={{ color: 'var(--ink-2)', display: 'block' }}>{x.gstin || 'No GSTIN'}</small>
+                    <small style={{ color: 'var(--muted)', display: 'block' }}>{x.address || 'No address'}</small>
+                    <details style={{ marginTop: 6 }}>
+                      <summary>Edit GST & address</summary>
+                      <Form
+                        action="Save distributor"
+                        resetOnSuccess={false}
+                        onSubmit={send(`distributors/${x.id}`, 'PATCH')}
+                        fields={[
+                          f('name', 'Business name', 'text', x.name),
+                          f('gstin', 'GSTIN', 'text', x.gstin ?? '', true, 'e.g. 29AABCS1429B1ZB'),
+                          f('address', 'Registered address', 'text', x.address ?? '', true, 'City, State, PIN'),
+                        ]}
+                      />
+                    </details>
+                  </td>
+                )}
                 <td>
                   <span className={`pill ${x.active ? 'active' : 'off'}`}>
                     {x.active ? 'Active' : 'Suspended'}
@@ -574,6 +604,7 @@ export default function App() {
           <span className="pcard-meta">
             SKU: {p.sku} · {p.distributor?.name}
           </span>
+          {p.description && <span className="pcard-meta">{p.description}</span>}
           <div className="pcard-price-row">
             <span className="price">{inr(p.price)}</span>
             <span className="pill neutral">GST {Number(p.taxRate)}%</span>
@@ -635,6 +666,7 @@ export default function App() {
                       onSubmit={send(`products/${p.id}`, 'PATCH')}
                       fields={[
                         f('name', 'Name', 'text', p.name),
+                        f('description', 'Description', 'text', p.description ?? '', true, 'Short product details'),
                         { name: 'categoryId', label: 'Category', options: catOptions, value: p.categoryId ?? '' },
                         f('price', 'Price (₹)', 'number', p.price),
                         f('taxRate', 'GST %', 'number', p.taxRate),
@@ -655,12 +687,53 @@ export default function App() {
                     <summary>Adjust stock</summary>
                     <Form
                       action="Update stock"
-                      onSubmit={send(`products/${p.id}/stock`)}
+                      onSubmit={async (v) => {
+                        await api(`products/${p.id}/stock`, 'POST', v);
+                        load();
+                        loadMovements(p.id);
+                      }}
                       fields={[
                         f('change', 'Change (+ or −)', 'number', '', false, 'e.g. 20 or -5'),
                         f('reason', 'Reason', 'text', '', false, 'e.g. Restock delivery'),
                       ]}
                     />
+                  </details>
+                  <details
+                    onToggle={(e) => {
+                      if ((e.currentTarget as HTMLDetailsElement).open) loadMovements(p.id);
+                    }}
+                  >
+                    <summary>Stock history</summary>
+                    <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
+                      {!movements[p.id] ? (
+                        <small style={{ color: 'var(--muted)' }}>Loading...</small>
+                      ) : movements[p.id].length === 0 ? (
+                        <small style={{ color: 'var(--muted)' }}>No stock movements recorded yet.</small>
+                      ) : (
+                        movements[p.id].slice(0, 8).map((m: any) => (
+                          <div
+                            key={m.id}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              fontSize: '0.76rem',
+                              borderBottom: '1px solid var(--border)',
+                              paddingBottom: 4,
+                            }}
+                          >
+                            <span>
+                              <b style={{ color: m.change >= 0 ? 'var(--green-700)' : 'var(--red-700)' }}>
+                                {m.change >= 0 ? `+${m.change}` : m.change}
+                              </b>{' '}
+                              {m.reason}
+                              <small style={{ display: 'block', color: 'var(--muted)' }}>{m.actor}</small>
+                            </span>
+                            <small style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>{day(m.createdAt)}</small>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </details>
                 </>
               )}
@@ -1319,6 +1392,7 @@ export default function App() {
                     fields={[
                       f('name', 'Product name', 'text', '', false, 'e.g. Energy drink case'),
                       f('sku', 'SKU', 'text', '', false, 'e.g. ED-500'),
+                      f('description', 'Description (optional)', 'text', '', true, 'Short product details'),
                       f('price', 'Unit price (₹)', 'number', '', false, '500'),
                       f('taxRate', 'GST %', 'number', 18),
                       f('stock', 'Opening stock', 'number', 0),
@@ -1492,14 +1566,18 @@ export default function App() {
               <div className="invoice-parties">
                 <div className="invoice-box">
                   <small>Supplied by</small>
-                  <b>{invoice.distributor.name}</b>
-                  {invoice.distributor.address && <div>{invoice.distributor.address}</div>}
-                  {invoice.distributor.gstin && <div>GSTIN: {invoice.distributor.gstin}</div>}
+                  <b>{invoice.invoice.sellerName ?? invoice.distributor.name}</b>
+                  {(invoice.invoice.sellerAddress ?? invoice.distributor.address) && (
+                    <div>{invoice.invoice.sellerAddress ?? invoice.distributor.address}</div>
+                  )}
+                  {(invoice.invoice.sellerGstin ?? invoice.distributor.gstin) && (
+                    <div>GSTIN: {invoice.invoice.sellerGstin ?? invoice.distributor.gstin}</div>
+                  )}
                 </div>
                 <div className="invoice-box">
                   <small>Billed to</small>
-                  <b>{invoice.buyer.name}</b>
-                  <div>{invoice.buyer.email}</div>
+                  <b>{invoice.invoice.buyerName ?? invoice.buyer.name}</b>
+                  <div>{invoice.invoice.buyerEmail ?? invoice.buyer.email}</div>
                 </div>
               </div>
 
@@ -1716,6 +1794,8 @@ export default function App() {
                 onSubmit={send('distributors')}
                 fields={[
                   f('name', 'Business name', 'text', '', false, 'e.g. Apex Wholesale'),
+                  f('gstin', 'GSTIN (optional)', 'text', '', true, 'e.g. 29AABCS1429B1ZB'),
+                  f('address', 'Registered address (optional)', 'text', '', true, 'City, State, PIN'),
                   f('adminName', 'Admin full name', 'text', '', false, 'e.g. Priya Sharma'),
                   f('email', 'Admin email', 'email', '', false, 'admin@apex.in'),
                   f('password', 'Temporary password', 'password', '', false, 'Min 8 characters'),
@@ -1740,6 +1820,7 @@ export default function App() {
                 <thead>
                   <tr>
                     <th>Actor</th>
+                    {superAdmin && <th>Distributor</th>}
                     <th>Action</th>
                     <th>Entity</th>
                     <th className="num-col">Time</th>
@@ -1763,6 +1844,9 @@ export default function App() {
                             <b>{a.actor}</b>
                           </div>
                         </td>
+                        {superAdmin && (
+                          <td style={{ color: 'var(--ink-2)' }}>{a.distributor ?? 'Platform'}</td>
+                        )}
                         <td>
                           <span className={`pill ${cls}`}>{a.action.toLowerCase()}</span>
                         </td>
@@ -1781,24 +1865,49 @@ export default function App() {
         {/* ==================== SETTINGS ==================== */}
         {view === 'Settings' && (
           <div className="two-col">
-            <section className="card">
-              <div className="section-head">
-                <h3>Profile & Password</h3>
-              </div>
-              <Form
-                action="Save settings"
-                resetOnSuccess={false}
-                onSubmit={async (v) => {
-                  await api('me', 'PATCH', v);
-                  await loadMe();
-                }}
-                fields={[
-                  f('name', 'Your display name', 'text', me.name),
-                  f('password', 'Current password (only to change password)', 'password', '', true),
-                  f('newPassword', 'New password (optional, min 8 chars)', 'password', '', true),
-                ]}
-              />
-            </section>
+            <div className="stack">
+              <section className="card">
+                <div className="section-head">
+                  <h3>Profile & Password</h3>
+                </div>
+                <Form
+                  action="Save settings"
+                  resetOnSuccess={false}
+                  onSubmit={async (v) => {
+                    await api('me', 'PATCH', v);
+                    await loadMe();
+                  }}
+                  fields={[
+                    f('name', 'Your display name', 'text', me.name),
+                    f('password', 'Current password (only to change password)', 'password', '', true),
+                    f('newPassword', 'New password (optional, min 8 chars)', 'password', '', true),
+                  ]}
+                />
+              </section>
+
+              {admin && (
+                <section className="card">
+                  <div className="section-head">
+                    <h3>Distributor Invoice Details</h3>
+                  </div>
+                  <p className="section-sub" style={{ marginBottom: 12 }}>
+                    Applied to newly approved invoices. Existing issued invoices keep their frozen snapshot.
+                  </p>
+                  <Form
+                    action="Save invoice details"
+                    resetOnSuccess={false}
+                    onSubmit={async (v) => {
+                      await api('me/distributor', 'PATCH', v);
+                      await loadMe();
+                    }}
+                    fields={[
+                      f('gstin', 'GSTIN', 'text', me.distributorGstin ?? '', true, 'e.g. 29AABCS1429B1ZB'),
+                      f('address', 'Registered address', 'text', me.distributorAddress ?? '', true, 'City, State, PIN'),
+                    ]}
+                  />
+                </section>
+              )}
+            </div>
             <aside className="card stack">
               <div className="person-cell">
                 <span className="avatar" style={{ width: 48, height: 48, fontSize: '1.1rem' }}>
@@ -1818,6 +1927,12 @@ export default function App() {
                 <span>Distributor</span>
                 <b>{me.distributor ?? 'Platform-wide'}</b>
               </div>
+              {admin && me.distributorGstin && (
+                <div className="summary-row">
+                  <span>GSTIN</span>
+                  <span>{me.distributorGstin}</span>
+                </div>
+              )}
             </aside>
           </div>
         )}

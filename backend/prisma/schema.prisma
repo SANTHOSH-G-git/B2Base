@@ -24,12 +24,14 @@ model Distributor {
   name       String
   gstin      String?
   address    String?
+  orderSeq   Int        @default(0)
   active     Boolean    @default(true)
   createdAt  DateTime   @default(now())
   users      User[]
   categories Category[]
   products   Product[]
   orders     Order[]
+  invoices   Invoice[]
 }
 model User {
   id            String       @id @default(uuid())
@@ -99,7 +101,7 @@ model CartItem {
 }
 model Order {
   id            String      @id @default(uuid())
-  number        Int         @unique @default(autoincrement())
+  number        Int
   status        OrderStatus @default(PLACED)
   subtotal      Decimal     @db.Decimal(12, 2)
   tax           Decimal     @db.Decimal(12, 2)
@@ -111,6 +113,8 @@ model Order {
   items         OrderItem[]
   invoice       Invoice?
   createdAt     DateTime    @default(now())
+  @@unique([distributorId, number])
+  @@index([distributorId, createdAt])
 }
 model OrderItem {
   id        String  @id @default(uuid())
@@ -124,11 +128,19 @@ model OrderItem {
   product   Product @relation(fields: [productId], references: [id])
 }
 model Invoice {
-  id       String   @id @default(uuid())
-  number   String   @unique
-  orderId  String   @unique
-  order    Order    @relation(fields: [orderId], references: [id])
-  issuedAt DateTime @default(now())
+  id            String      @id @default(uuid())
+  number        String
+  distributorId String
+  distributor   Distributor @relation(fields: [distributorId], references: [id])
+  orderId       String      @unique
+  order         Order       @relation(fields: [orderId], references: [id])
+  sellerName    String
+  sellerGstin   String?
+  sellerAddress String?
+  buyerName     String
+  buyerEmail    String
+  issuedAt      DateTime    @default(now())
+  @@unique([distributorId, number])
 }
 model AuditLog {
   id            String   @id @default(uuid())
