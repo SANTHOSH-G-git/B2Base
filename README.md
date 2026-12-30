@@ -1,4 +1,4 @@
-# Order desk — B2B Order Management Platform
+# B2Base — B2B Order Management Platform
 
 A multi-tenant, role-based B2B wholesale ordering platform built with **Next.js 15**, **NestJS 11**, **PostgreSQL 16**, **Prisma 6**, **JWT HTTP-only cookies**, and **Docker Compose**.
 

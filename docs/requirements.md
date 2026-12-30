@@ -3,7 +3,7 @@
 ## 1. Real-World Scenario & Business Use Case
 Wholesale distributors routinely juggle orders across phone calls, spreadsheets, and chat threads—causing overselling, pricing disputes after rates change, missing GST records, and zero visibility into pending approvals.
 
-**Order desk** digitizes that workflow into a multi-tenant B2B ordering platform where each distributor operates in an isolated workspace with real-time stock reservation, structured order progression, frozen GST invoicing, and auditable activity logs.
+**B2Base** digitizes that workflow into a multi-tenant B2B ordering platform where each distributor operates in an isolated workspace with real-time stock reservation, structured order progression, frozen GST invoicing, and auditable activity logs.
 
 ### Primary Stakeholders & Decisions Enabled
 | Stakeholder | Role in System | Key Decisions Enabled | Measurable Benefit |

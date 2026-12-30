@@ -25,7 +25,7 @@
 ## 2. Viva / Interview Questions — Prepared Answers
 
 **1. What business or user problem does the project solve, and how did you define success?**  
-Small wholesale distributors manage orders manually via chat/spreadsheets, leading to overselling, price disputes, and inconsistent GST billing. Order desk centralizes catalogue, stock reservation, order approvals, and frozen invoices inside tenant-isolated workspaces. Success was defined strictly as: (a) zero overselling under concurrent orders, (b) zero cross-distributor data access, and (c) full mentor reproducibility from the README.
+Small wholesale distributors manage orders manually via chat/spreadsheets, leading to overselling, price disputes, and inconsistent GST billing. B2Base centralizes catalogue, stock reservation, order approvals, and frozen invoices inside tenant-isolated workspaces. Success was defined strictly as: (a) zero overselling under concurrent orders, (b) zero cross-distributor data access, and (c) full mentor reproducibility from the README.
 
 **2. Which design or technical decision had the biggest impact on the result?**  
 Splitting inventory into `stock` and `reserved` and executing `UPDATE "Product" SET reserved = reserved + qty WHERE stock - reserved >= qty RETURNING id, name, price, "taxRate"` inside a single PostgreSQL transaction (sorted by `productId`). That single decision eliminated overselling, prevented deadlocks on multi-item carts, and guaranteed locked authoritative pricing in one round-trip.

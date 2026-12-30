@@ -1,7 +1,7 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'Order desk — B2B Order Management',
+  title: 'B2Base — B2B Order Management',
   description: 'Multi-tenant B2B catalogue, stock reservation, order workflow, and GST invoicing platform.',
 };
 

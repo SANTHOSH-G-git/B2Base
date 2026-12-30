@@ -168,11 +168,11 @@ function Form({
 
 function BrandButton({ onClick }: { onClick?: () => void }) {
   return (
-    <button type="button" className="brand" onClick={onClick} aria-label="Order desk home">
+    <button type="button" className="brand" onClick={onClick} aria-label="B2Base home">
       <BrandMark size={34} />
       <span className="brand-text">
         <span className="brand-name">
-          Order<span>desk</span>
+          B2<span>Base</span>
         </span>
         <span className="brand-tag">B2B Order Platform</span>
       </span>
@@ -396,7 +396,7 @@ export default function App() {
       <div className="loading-screen">
         <div className="stack" style={{ alignItems: 'center' }}>
           <BrandMark size={44} />
-          <span>Loading Order desk...</span>
+          <span>Loading B2Base...</span>
         </div>
       </div>
     );
@@ -439,7 +439,7 @@ export default function App() {
             </div>
 
             <div className="login-card">
-              <h2>Sign in to Order desk</h2>
+              <h2>Sign in to B2Base</h2>
               <p>Use your super admin, distributor admin, or buyer credentials.</p>
               <Form
                 fields={[
@@ -1943,7 +1943,7 @@ export default function App() {
         <div className="footer-inner">
           <div className="row" style={{ gap: 8 }}>
             <BrandMark size={22} />
-            <b>Order desk</b>
+            <b>B2Base</b>
             <span>· Multi-tenant B2B Order Management</span>
           </div>
           <span>
