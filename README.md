@@ -34,7 +34,7 @@ docker compose up -d --build
 - **Web app:** http://localhost:3000
 - **API health:** http://localhost:4000/health
 
-On startup, the API waits for PostgreSQL to become healthy, automatically runs `prisma migrate deploy`, seeds initial demo data once (idempotent), and serves traffic. The web container waits until `/health` reports healthy.
+On startup, the API waits for PostgreSQL to become healthy, automatically runs `prisma migrate deploy`, seeds initial demo data once (**3 distributors, 7 accounts, 29 products with bundled offline photos** in `backend/seed-assets/`), and serves traffic. The web container waits until `/health` reports healthy.
 
 ---
 
@@ -101,6 +101,7 @@ Latest captured results: **3/3 unit tests** and **8/8 integration tests** passin
 │   ├── prisma/
 │   │   ├── schema.prisma         # Relational schema (11 models, 2 enums)
 │   │   └── migrations/           # 0001_init, 0002_integrity (per-tenant seq + CHECKs)
+│   ├── seed-assets/              # 23 bundled product JPEGs (~1.3 MB) for offline first-boot seed
 │   └── src/
 │       ├── main.ts               # NestJS controllers, auth, guards, security headers
 │       ├── rules.ts              # Pure business rules (transitions, cancel, paise GST)
