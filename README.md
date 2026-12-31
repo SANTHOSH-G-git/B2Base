@@ -2,7 +2,7 @@
 
 A multi-tenant, role-based B2B wholesale ordering platform built with **Next.js 15**, **NestJS 11**, **PostgreSQL 16**, **Prisma 6**, **JWT HTTP-only cookies**, and **Docker Compose**.
 
-Designed and built as **Project 1 (Foundation / Core Industry Task)** for the Arrowstack Full Stack Development Internship.
+
 
 ---
 
